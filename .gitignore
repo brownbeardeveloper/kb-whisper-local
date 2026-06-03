@@ -1,26 +1,10 @@
+notes/*
 .DS_Store
-
-# Python
 __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
 .pytest_cache/
-
-# Virtual environments
 .venv/
-venv/
 real-time/.venv/
-
-# Local models and large runtime assets
-models/
-
-# Temporary audio or captures
-*.aiff
-*.wav
-*.mp3
-*.m4a
-
-# Editor / local state
-.idea/
-.vscode/
+models/*

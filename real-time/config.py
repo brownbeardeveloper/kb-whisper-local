@@ -43,7 +43,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 MODEL_NAME = env_str(
     "KB_WHISPER_MODEL",
-    "kb-whisper-small",
+    "kb-whisper-medium",
 )
 MODEL_PATH = Path(
     env_str(

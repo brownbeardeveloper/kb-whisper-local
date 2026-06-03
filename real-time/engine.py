@@ -111,7 +111,7 @@ class Engine:
                 BEST_OF if best_of is None
                 else best_of
             ),
-            temperature=0,
+            temperature=0.0,
             log_prob_threshold=LOG_PROB_THRESHOLD,
             no_speech_threshold=NO_SPEECH_THRESHOLD,
             hallucination_silence_threshold=(

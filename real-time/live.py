@@ -1,4 +1,5 @@
 import curses
+import json
 import queue
 import re
 import shutil
@@ -9,6 +10,8 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
 
 import sounddevice as sd
 
@@ -50,6 +53,18 @@ MAX_QUEUE_CHUNKS = max(
     int(8000 / BLOCK_MS),
 )
 
+SUPPRESSED_LIVE_TEXTS = {
+    "ja",
+    "mm",
+    "m",
+    "tack",
+}
+
+NOTES_DIR = (
+    Path(__file__).resolve().parent.parent /
+    "notes"
+)
+
 
 def normalize_text(text):
     return re.sub(
@@ -69,6 +84,10 @@ def canonical_text(text):
             text.lower(),
         ),
     ).strip()
+
+
+def should_suppress_live_text(text):
+    return canonical_text(text) in SUPPRESSED_LIVE_TEXTS
 
 
 def format_caption_timestamp(
@@ -142,6 +161,48 @@ def wrap_lines(
             wrapped.append("")
 
     return wrapped
+
+
+def save_conversation_note(
+    snapshot,
+):
+    saved_at = datetime.now().astimezone()
+    note = {
+        "saved_at": saved_at.isoformat(
+            timespec="seconds"
+        ),
+        "model": MODEL_NAME,
+        "type": "kb-whisper-session",
+        "lines": snapshot["history"],
+    }
+
+    if snapshot["live_text"]:
+        note["current_live_caption"] = {
+            "timestamp": snapshot[
+                "live_timestamp"
+            ],
+            "text": snapshot["live_text"],
+        }
+
+    NOTES_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+    path = NOTES_DIR / (
+        "kb-whisper-"
+        f"{saved_at.strftime('%Y%m%d-%H%M%S')}"
+        ".json"
+    )
+    path.write_text(
+        json.dumps(
+            note,
+            ensure_ascii=False,
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+    return path
 
 
 @dataclass
@@ -341,6 +402,14 @@ def transcribe_worker(
                 if not preview_text:
                     continue
 
+                if should_suppress_live_text(
+                    preview_text
+                ):
+                    state.set_status(
+                        "Ignored filler word."
+                    )
+                    continue
+
                 accepted_text = preview_text
                 state.set_live_caption(
                     accepted_text,
@@ -465,7 +534,7 @@ def draw_screen(
         f"tts={'on' if tts_available else 'off'}"
     )
     controls = (
-        "Enter speaks text | /clear clears history | "
+        "Enter speaks text | /save saves note | /clear clears history | "
         "/quit exits"
     )
 
@@ -678,6 +747,20 @@ def run_ui(
                     state.set_status(
                         "History cleared."
                     )
+                    continue
+
+                if text.lower() == "/save":
+                    try:
+                        path = save_conversation_note(
+                            state.snapshot()
+                        )
+                        state.set_status(
+                            f"Saved note: {path}"
+                        )
+                    except OSError as exc:
+                        state.set_status(
+                            f"Save failed: {exc}"
+                        )
                     continue
 
                 state.add_history(
