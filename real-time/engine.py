@@ -19,6 +19,10 @@ from config import (
     PREVIEW_BEST_OF,
     PREVIEW_WITHOUT_TIMESTAMPS,
     PREVIEW_CONDITION_ON_PREVIOUS_TEXT,
+    LOG_PROB_THRESHOLD,
+    NO_SPEECH_THRESHOLD,
+    HALLUCINATION_SILENCE_THRESHOLD,
+    INITIAL_PROMPT,
 )
 
 
@@ -108,6 +112,12 @@ class Engine:
                 else best_of
             ),
             temperature=0,
+            log_prob_threshold=LOG_PROB_THRESHOLD,
+            no_speech_threshold=NO_SPEECH_THRESHOLD,
+            hallucination_silence_threshold=(
+                HALLUCINATION_SILENCE_THRESHOLD
+            ),
+            initial_prompt=INITIAL_PROMPT,
             condition_on_previous_text=(
                 CONDITION_ON_PREVIOUS_TEXT
                 if condition_on_previous_text

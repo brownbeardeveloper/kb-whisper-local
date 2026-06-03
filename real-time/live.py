@@ -10,12 +10,10 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-import numpy as np
 import sounddevice as sd
 
 from audio import (
     RingBuffer,
-    has_energy,
     prepare_audio,
     tail_audio,
 )
@@ -25,11 +23,7 @@ from config import (
     BLOCK_MS,
     MIN_AUDIO_SECONDS,
     PREVIEW_WINDOW_SECONDS,
-    KEEP_TAIL_SECONDS,
     TRANSCRIBE_INTERVAL,
-    UTTERANCE_END_SECONDS,
-    ENERGY_WINDOW_SECONDS,
-    VAD_WINDOW_SECONDS,
     CPU_THREADS,
     TTS_ENABLED,
     TTS_RATE,
@@ -38,7 +32,6 @@ from config import (
     TRANSCRIPT_HISTORY_LINES,
 )
 from engine import Engine
-from vad import VAD
 
 
 BLOCK_SIZE = int(
@@ -52,7 +45,10 @@ MIN_AUDIO_SAMPLES = int(
     MIN_AUDIO_SECONDS
 )
 
-MAX_QUEUE_CHUNKS = 8
+MAX_QUEUE_CHUNKS = max(
+    32,
+    int(8000 / BLOCK_MS),
+)
 
 
 def normalize_text(text):
@@ -73,90 +69,6 @@ def canonical_text(text):
             text.lower(),
         ),
     ).strip()
-
-
-def common_prefix_tokens(
-    left,
-    right,
-):
-    left_tokens = canonical_text(left).split()
-    right_tokens = canonical_text(right).split()
-    count = 0
-
-    for left_token, right_token in zip(
-        left_tokens,
-        right_tokens,
-    ):
-        if left_token != right_token:
-            break
-        count += 1
-
-    return count
-
-
-def should_promote_partial(
-    accepted_text,
-    candidate_text,
-):
-    if not candidate_text:
-        return False
-
-    if not accepted_text:
-        return True
-
-    accepted_canonical = canonical_text(
-        accepted_text
-    )
-    candidate_canonical = canonical_text(
-        candidate_text
-    )
-
-    if (
-        not candidate_canonical or
-        candidate_canonical == accepted_canonical
-    ):
-        return False
-
-    if candidate_canonical.startswith(
-        accepted_canonical
-    ):
-        return True
-
-    prefix_count = common_prefix_tokens(
-        accepted_text,
-        candidate_text,
-    )
-    accepted_tokens = max(
-        1,
-        len(accepted_canonical.split()),
-    )
-
-    if (
-        accepted_tokens <= 1 and
-        len(accepted_canonical) <= 6 and
-        len(candidate_canonical) >
-        len(accepted_canonical) + 4
-    ):
-        return True
-
-    if (
-        prefix_count >= accepted_tokens - 1 and
-        len(candidate_canonical) >=
-        len(accepted_canonical)
-    ):
-        return True
-
-    if (
-        len(candidate_canonical) >=
-        len(accepted_canonical) + 12 and
-        prefix_count >= max(
-            1,
-            accepted_tokens // 2,
-        )
-    ):
-        return True
-
-    return False
 
 
 def format_caption_timestamp(
@@ -317,9 +229,6 @@ def transcribe_worker(
     state,
     stop_event,
 ):
-    def finalize_if_needed(now):
-        return
-
     app_started_at = time.monotonic()
 
     try:
@@ -329,22 +238,17 @@ def transcribe_worker(
 
         ring = RingBuffer()
 
-        state.set_status("Loading VAD...")
-        vad = VAD()
-
         state.set_status("Loading model...")
         engine = Engine()
 
         last_transcribe = 0.0
-        last_speech_time = 0.0
-        speech_active = False
-        accepted_partial = ""
-        utterance_started_at = None
-        utterance_chunks = []
+        last_history = 0.0
+        last_history_text = ""
+        accepted_text = ""
 
         state.set_ready(True)
         state.set_status(
-            "Listening. Type below and press Enter to speak."
+            "Live transcription running. Speak Swedish normally."
         )
 
         def callback(
@@ -373,119 +277,6 @@ def transcribe_worker(
                 except queue.Full:
                     pass
 
-        def drain_queue():
-            while not audio_queue.empty():
-                try:
-                    queued_chunk = (
-                        audio_queue.get_nowait()
-                    )
-                    ring.append(queued_chunk)
-                    if speech_active:
-                        utterance_chunks.append(
-                            queued_chunk.copy()
-                        )
-                except queue.Empty:
-                    break
-
-        def build_utterance_audio():
-            if not utterance_chunks:
-                return np.zeros(
-                    0,
-                    dtype=np.float32,
-                )
-
-            return np.concatenate(
-                utterance_chunks
-            ).astype(
-                np.float32,
-                copy=False,
-            )
-
-        def reset_after_final():
-            nonlocal last_speech_time
-            nonlocal speech_active
-            nonlocal accepted_partial
-            nonlocal utterance_started_at
-            nonlocal utterance_chunks
-
-            accepted_partial = ""
-            utterance_started_at = None
-            utterance_chunks = []
-            speech_active = False
-            last_speech_time = 0.0
-            state.finalize_caption()
-
-            tail = tail_audio(
-                ring.get_audio(),
-                KEEP_TAIL_SECONDS,
-            )
-            ring.clear()
-
-            if len(tail) > 0:
-                ring.append(tail)
-
-        def finalize_if_needed(now):
-            nonlocal accepted_partial
-            nonlocal utterance_started_at
-
-            if (
-                not speech_active or
-                utterance_started_at is None
-            ):
-                return
-
-            final_audio = prepare_audio(
-                build_utterance_audio()
-            )
-
-            if len(final_audio) < MIN_AUDIO_SAMPLES:
-                reset_after_final()
-                return
-
-            try:
-                final_text, final_elapsed = (
-                    engine.transcribe(
-                        final_audio,
-                        condition_on_previous_text=False,
-                    )
-                )
-            except Exception as exc:
-                state.set_status(
-                    f"Final ASR error: {exc}"
-                )
-                reset_after_final()
-                return
-
-            final_text = normalize_text(
-                final_text
-            )
-
-            if not final_text:
-                reset_after_final()
-                return
-
-            start_label = (
-                format_caption_timestamp(
-                    utterance_started_at -
-                    app_started_at
-                )
-            )
-            end_label = (
-                format_caption_timestamp(
-                    now - app_started_at
-                )
-            )
-
-            state.add_history(
-                f"{start_label} --> "
-                f"{end_label}  {final_text}"
-            )
-            state.set_status(
-                f"Caption finalized "
-                f"({final_elapsed:.0f}ms decode)."
-            )
-            reset_after_final()
-
         with sd.InputStream(
             samplerate=SAMPLE_RATE,
             channels=1,
@@ -501,9 +292,9 @@ def transcribe_worker(
                     )
                     ring.append(chunk)
 
-                    if speech_active:
-                        utterance_chunks.append(
-                            chunk.copy()
+                    while not audio_queue.empty():
+                        ring.append(
+                            audio_queue.get_nowait()
                         )
                 except queue.Empty:
                     chunk = None
@@ -511,13 +302,10 @@ def transcribe_worker(
                 now = time.monotonic()
 
                 if (
-                    speech_active and
-                    now - last_speech_time
-                    >= UTTERANCE_END_SECONDS
+                    chunk is None or
+                    now - last_transcribe <
+                    TRANSCRIBE_INTERVAL
                 ):
-                    finalize_if_needed(now)
-
-                if chunk is None:
                     continue
 
                 audio = ring.get_audio()
@@ -525,51 +313,11 @@ def transcribe_worker(
                 if len(audio) < MIN_AUDIO_SAMPLES:
                     continue
 
-                recent_energy = prepare_audio(
-                    tail_audio(
-                        audio,
-                        ENERGY_WINDOW_SECONDS,
-                    )
-                )
-
-                if not has_energy(
-                    recent_energy
-                ):
-                    continue
-
-                recent_vad = prepare_audio(
-                    tail_audio(
-                        audio,
-                        VAD_WINDOW_SECONDS,
-                    )
-                )
-
-                if not vad.has_speech(
-                    recent_vad
-                ):
-                    continue
-
-                if not speech_active:
-                    speech_active = True
-                    utterance_started_at = now
-                    utterance_chunks = [
-                        audio.copy()
-                    ]
-                    accepted_partial = ""
-
-                last_speech_time = now
-
-                if (
-                    now - last_transcribe
-                    < TRANSCRIBE_INTERVAL
-                ):
-                    continue
-
                 last_transcribe = now
 
                 preview_audio = prepare_audio(
                     tail_audio(
-                        build_utterance_audio(),
+                        audio,
                         PREVIEW_WINDOW_SECONDS,
                     )
                 )
@@ -582,43 +330,45 @@ def transcribe_worker(
                     )
                 except Exception as exc:
                     state.set_status(
-                        f"Preview ASR error: {exc}"
+                        f"Live ASR error: {exc}"
                     )
-                    drain_queue()
                     continue
-
-                drain_queue()
 
                 preview_text = normalize_text(
                     preview_text
                 )
 
-                if not should_promote_partial(
-                    accepted_partial,
-                    preview_text,
-                ):
+                if not preview_text:
                     continue
 
-                accepted_partial = preview_text
+                accepted_text = preview_text
                 state.set_live_caption(
-                    accepted_partial,
+                    accepted_text,
                     format_caption_timestamp(
                         now - app_started_at
                     ),
                 )
                 state.set_status(
-                    f"Preview decode "
+                    f"Live decode "
                     f"{preview_elapsed:.0f}ms"
                 )
+
+                if (
+                    now - last_history >= 1.5 and
+                    canonical_text(accepted_text) !=
+                    canonical_text(last_history_text)
+                ):
+                    last_history = now
+                    last_history_text = accepted_text
+                    state.add_history(
+                        f"{format_caption_timestamp(now - app_started_at)}  "
+                        f"{accepted_text}"
+                    )
     except Exception as exc:
         state.set_status(
             f"Audio error: {exc}"
         )
         stop_event.set()
-    finally:
-        finalize_if_needed(
-            time.monotonic()
-        )
 
 
 def tts_worker(

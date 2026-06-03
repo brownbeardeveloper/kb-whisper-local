@@ -7,7 +7,7 @@ Fast Swedish speech-to-text for Apple Silicon, tuned for low latency and readabl
 - Model: `kb-whisper-small-ct2`
 - Language: Swedish (`sv`)
 - Runtime: `faster-whisper` + CTranslate2
-- VAD: Silero VAD
+- Mode: simple rolling-window live transcription
 - Target machine: Apple Silicon, tuned for your MacBook M4 Pro
 - Default decode: light beam search (`beam_size=3`, `best_of=3`) for better partial buildup
 
@@ -15,12 +15,11 @@ Fast Swedish speech-to-text for Apple Silicon, tuned for low latency and readabl
 
 - `kb-whisper-small-ct2` is the default runtime model
 - Audio blocks are smaller: `40ms`
-- Caption refresh is faster: every `0.18s`
-- The app uses a short preview window for live partial captions
-- Final captions are re-run on a longer utterance window before they enter history
-- The transcript pane keeps caption-style timestamps such as `00:12.3 --> 00:14.1`
+- Caption refresh is steady: every `0.50s`
+- The app repeatedly transcribes the most recent `4s` rolling audio window
+- The transcript pane stores periodic live snapshots instead of waiting for utterance finalization
+- The transcript pane keeps timestamped live snapshots such as `00:12.3  Hej...`
 - Queue backlog is bounded so the display stays current if decoding stalls
-- VAD runs with a single PyTorch thread so Whisper keeps the CPU
 - Audio gets a modest gain + peak normalization to help quieter speech
 
 ## Run

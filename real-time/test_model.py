@@ -25,8 +25,8 @@ print(
 
 print()
 print(
-    "Live mode uses an energy gate and VAD, "
-    "so silence is filtered before Whisper runs."
+    "Live mode uses a simple rolling audio window "
+    "and refreshes transcription repeatedly."
 )
 print()
 print("Optional Swedish sample...")

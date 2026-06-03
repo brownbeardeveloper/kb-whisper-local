@@ -67,19 +67,23 @@ BLOCK_MS = env_int(
 )
 BUFFER_SECONDS = env_float(
     "KB_WHISPER_BUFFER_SECONDS",
-    6.0,
+    8.0,
 )
 MIN_AUDIO_SECONDS = env_float(
     "KB_WHISPER_MIN_AUDIO_SECONDS",
-    0.35,
+    0.80,
+)
+MIN_FINAL_AUDIO_SECONDS = env_float(
+    "KB_WHISPER_MIN_FINAL_AUDIO_SECONDS",
+    1.15,
 )
 PREVIEW_WINDOW_SECONDS = env_float(
     "KB_WHISPER_PREVIEW_WINDOW_SECONDS",
-    1.8,
+    4.0,
 )
 KEEP_TAIL_SECONDS = env_float(
     "KB_WHISPER_KEEP_TAIL_SECONDS",
-    0.30,
+    0.60,
 )
 
 #
@@ -88,11 +92,11 @@ KEEP_TAIL_SECONDS = env_float(
 
 TRANSCRIBE_INTERVAL = env_float(
     "KB_WHISPER_TRANSCRIBE_INTERVAL",
-    0.18,
+    0.50,
 )
 UTTERANCE_END_SECONDS = env_float(
     "KB_WHISPER_UTTERANCE_END_SECONDS",
-    0.90,
+    1.35,
 )
 
 #
@@ -142,7 +146,7 @@ BEST_OF = env_int(
 )
 WITHOUT_TIMESTAMPS = env_bool(
     "KB_WHISPER_WITHOUT_TIMESTAMPS",
-    False,
+    True,
 )
 CONDITION_ON_PREVIOUS_TEXT = env_bool(
     "KB_WHISPER_CONDITION_ON_PREVIOUS_TEXT",
@@ -163,6 +167,25 @@ PREVIEW_WITHOUT_TIMESTAMPS = env_bool(
 PREVIEW_CONDITION_ON_PREVIOUS_TEXT = env_bool(
     "KB_WHISPER_PREVIEW_CONDITION_ON_PREVIOUS_TEXT",
     False,
+)
+LOG_PROB_THRESHOLD = env_float(
+    "KB_WHISPER_LOG_PROB_THRESHOLD",
+    -1.20,
+)
+NO_SPEECH_THRESHOLD = env_float(
+    "KB_WHISPER_NO_SPEECH_THRESHOLD",
+    0.80,
+)
+HALLUCINATION_SILENCE_THRESHOLD = env_float(
+    "KB_WHISPER_HALLUCINATION_SILENCE_THRESHOLD",
+    2.0,
+)
+INITIAL_PROMPT = env_str(
+    "KB_WHISPER_INITIAL_PROMPT",
+    (
+        "Detta är ett svenskt samtal. "
+        "Transkribera tydligt och hoppa över tystnad."
+    ),
 )
 
 #
