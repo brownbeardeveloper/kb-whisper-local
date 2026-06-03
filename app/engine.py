@@ -4,27 +4,6 @@ from pathlib import Path
 
 from faster_whisper import WhisperModel
 
-from config import (
-    MODEL_NAME,
-    MODEL_PATH,
-    LANGUAGE,
-    CPU_THREADS,
-    DEVICE,
-    COMPUTE_TYPE,
-    BEAM_SIZE,
-    BEST_OF,
-    WITHOUT_TIMESTAMPS,
-    CONDITION_ON_PREVIOUS_TEXT,
-    PREVIEW_BEAM_SIZE,
-    PREVIEW_BEST_OF,
-    PREVIEW_WITHOUT_TIMESTAMPS,
-    PREVIEW_CONDITION_ON_PREVIOUS_TEXT,
-    LOG_PROB_THRESHOLD,
-    NO_SPEECH_THRESHOLD,
-    HALLUCINATION_SILENCE_THRESHOLD,
-    INITIAL_PROMPT,
-)
-
 
 class Engine:
     """
@@ -34,14 +13,15 @@ class Engine:
     model directory for inference.
     """
 
-    def __init__(self):
-        model_dir = Path(MODEL_PATH)
+    def __init__(self, settings):
+        self.settings = settings
+        model_dir = Path(settings.model_path)
         model_bin = model_dir / "model.bin"
         install_cmd = (
             "  cd /Users/hello/kb-whisper\n"
-            "  real-time/.venv/bin/python -c "
+            "  app/.venv/bin/python -c "
             "'from faster_whisper.utils import download_model; "
-            f'download_model("KBLab/{MODEL_NAME}", '
+            f'download_model("KBLab/{settings.model_name}", '
             f'output_dir="{model_dir}")\''
         )
 
@@ -62,16 +42,16 @@ class Engine:
             )
 
         print(
-            f"Loading model: {MODEL_NAME} ({model_dir})"
+            f"Loading model: {settings.model_name} ({model_dir})"
         )
 
         start = time.time()
 
         self.model = WhisperModel(
             str(model_dir),
-            device=DEVICE,
-            compute_type=COMPUTE_TYPE,
-            cpu_threads=CPU_THREADS,
+            device=settings.device,
+            compute_type=settings.compute_type,
+            cpu_threads=settings.cpu_threads,
             num_workers=1,
         )
 
@@ -99,33 +79,34 @@ class Engine:
         """
 
         start = time.time()
+        settings = self.settings
 
         segments, _ = self.model.transcribe(
             audio,
-            language=LANGUAGE,
+            language=settings.language,
             beam_size=(
-                BEAM_SIZE if beam_size is None
+                settings.beam_size if beam_size is None
                 else beam_size
             ),
             best_of=(
-                BEST_OF if best_of is None
+                settings.best_of if best_of is None
                 else best_of
             ),
             temperature=0.0,
-            log_prob_threshold=LOG_PROB_THRESHOLD,
-            no_speech_threshold=NO_SPEECH_THRESHOLD,
+            log_prob_threshold=settings.log_prob_threshold,
+            no_speech_threshold=settings.no_speech_threshold,
             hallucination_silence_threshold=(
-                HALLUCINATION_SILENCE_THRESHOLD
+                settings.hallucination_silence_threshold
             ),
-            initial_prompt=INITIAL_PROMPT,
+            initial_prompt=settings.initial_prompt,
             condition_on_previous_text=(
-                CONDITION_ON_PREVIOUS_TEXT
+                settings.condition_on_previous_text
                 if condition_on_previous_text
                 is None else
                 condition_on_previous_text
             ),
             without_timestamps=(
-                WITHOUT_TIMESTAMPS
+                settings.without_timestamps
                 if without_timestamps
                 is None else
                 without_timestamps
@@ -158,12 +139,10 @@ class Engine:
     ):
         return self.transcribe(
             audio,
-            beam_size=PREVIEW_BEAM_SIZE,
-            best_of=PREVIEW_BEST_OF,
-            without_timestamps=(
-                PREVIEW_WITHOUT_TIMESTAMPS
-            ),
+            beam_size=self.settings.preview_beam_size,
+            best_of=self.settings.preview_best_of,
+            without_timestamps=True,
             condition_on_previous_text=(
-                PREVIEW_CONDITION_ON_PREVIOUS_TEXT
+                self.settings.preview_condition_on_previous_text
             ),
         )

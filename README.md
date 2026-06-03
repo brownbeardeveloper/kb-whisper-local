@@ -4,25 +4,28 @@ Simple real-time Swedish speech-to-text using KB-Whisper, `faster-whisper`, and 
 
 ## Defaults
 
-- Model: `kb-whisper-medium-ct2`
+- Profiles: `--small`, `--medium`, `--large`
 - Language: Swedish (`sv`)
 - Temperature: `0.0`
 - Beam search: `beam_size=3`, `best_of=3`
-- Audio window: latest `4s`, refreshed every `0.50s`
+- Models live in `models/*-ct2`
+- Tuning lives in `app/config/*.yaml`
 
 ## Install
 
 ```bash
 cd /Users/hello/kb-whisper
-python3 -m venv real-time/.venv
-./real-time/.venv/bin/pip install -r requirements.txt
+python3 -m venv app/.venv
+./app/.venv/bin/pip install -r requirements.txt
 ```
 
-## Download model
+## Download models
 
 ```bash
 cd /Users/hello/kb-whisper
-./real-time/.venv/bin/python -c 'from faster_whisper.utils import download_model; download_model("KBLab/kb-whisper-medium", output_dir="/Users/hello/kb-whisper/models/kb-whisper-medium-ct2")'
+./app/.venv/bin/python -c 'from faster_whisper.utils import download_model; download_model("KBLab/kb-whisper-small", output_dir="/Users/hello/kb-whisper/models/kb-whisper-small-ct2")'
+./app/.venv/bin/python -c 'from faster_whisper.utils import download_model; download_model("KBLab/kb-whisper-medium", output_dir="/Users/hello/kb-whisper/models/kb-whisper-medium-ct2")'
+./app/.venv/bin/python -c 'from faster_whisper.utils import download_model; download_model("KBLab/kb-whisper-large", output_dir="/Users/hello/kb-whisper/models/kb-whisper-large-ct2")'
 ```
 
 The app expects a local CTranslate2 model directory under `models/`.
@@ -30,8 +33,16 @@ The app expects a local CTranslate2 model directory under `models/`.
 ## Run
 
 ```bash
-cd /Users/hello/kb-whisper/real-time
-./.venv/bin/python live.py
+cd /Users/hello/kb-whisper/app
+./.venv/bin/python live.py --medium
+```
+
+Use exactly one profile flag:
+
+```bash
+./.venv/bin/python live.py --small
+./.venv/bin/python live.py --medium
+./.venv/bin/python live.py --large
 ```
 
 Commands inside the app:
@@ -46,27 +57,31 @@ Saved notes are simple JSON files with the save time, model name, transcript lin
 ## Smoke test
 
 ```bash
-cd /Users/hello/kb-whisper/real-time
+cd /Users/hello/kb-whisper/app
 ./.venv/bin/python test_model.py
 ```
 
-## Useful settings
+## Config files
 
-You can override defaults with environment variables:
+Edit these files to tune speed and accuracy:
+
+- `app/config/small.yaml`
+- `app/config/medium.yaml`
+- `app/config/large.yaml`
+
+Each profile can set `cpu_threads`, `preview_window_seconds`, and other runtime values.
+
+## Start script
+
+From the repo root:
 
 ```bash
-KB_WHISPER_TRANSCRIBE_INTERVAL=0.15 \
-KB_WHISPER_PREVIEW_WINDOW_SECONDS=1.8 \
-KB_WHISPER_INPUT_GAIN=1.4 \
-./real-time/.venv/bin/python /Users/hello/kb-whisper/real-time/live.py
+./start_transcribe.sh
 ```
 
-Common variables:
+This starts the medium profile by default. To choose another profile:
 
-- `KB_WHISPER_MODEL`
-- `KB_WHISPER_MODEL_PATH`
-- `KB_WHISPER_CPU_THREADS`
-- `KB_WHISPER_TRANSCRIBE_INTERVAL`
-- `KB_WHISPER_PREVIEW_WINDOW_SECONDS`
-- `KB_WHISPER_INPUT_GAIN`
-- `KB_WHISPER_TTS_ENABLED`
+```bash
+./start_transcribe.sh --small
+./start_transcribe.sh --large
+```

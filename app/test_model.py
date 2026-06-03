@@ -10,13 +10,14 @@ import time
 from pathlib import Path
 
 from engine import Engine
+from settings import load_settings
 
 
 print("Loading engine...")
 
 t0 = time.time()
 
-engine = Engine()
+engine = Engine(load_settings("medium"))
 
 print(
     f"Load time: "

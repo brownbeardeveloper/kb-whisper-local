@@ -20,38 +20,12 @@ from audio import (
     prepare_audio,
     tail_audio,
 )
-from config import (
-    MODEL_NAME,
-    SAMPLE_RATE,
-    BLOCK_MS,
-    MIN_AUDIO_SECONDS,
-    PREVIEW_WINDOW_SECONDS,
-    TRANSCRIBE_INTERVAL,
-    CPU_THREADS,
-    TTS_ENABLED,
-    TTS_RATE,
-    TTS_VOICE,
-    UI_REFRESH_MS,
-    TRANSCRIPT_HISTORY_LINES,
-)
 from engine import Engine
-
-
-BLOCK_SIZE = int(
-    SAMPLE_RATE *
-    BLOCK_MS /
-    1000
+from settings import (
+    load_settings,
+    parse_profile_arg,
 )
 
-MIN_AUDIO_SAMPLES = int(
-    SAMPLE_RATE *
-    MIN_AUDIO_SECONDS
-)
-
-MAX_QUEUE_CHUNKS = max(
-    32,
-    int(8000 / BLOCK_MS),
-)
 
 SUPPRESSED_LIVE_TEXTS = {
     "ja",
@@ -165,13 +139,15 @@ def wrap_lines(
 
 def save_conversation_note(
     snapshot,
+    settings,
 ):
     saved_at = datetime.now().astimezone()
     note = {
         "saved_at": saved_at.isoformat(
             timespec="seconds"
         ),
-        "model": MODEL_NAME,
+        "profile": settings.profile,
+        "model": settings.model_name,
         "type": "kb-whisper-session",
         "lines": snapshot["history"],
     }
@@ -207,11 +183,8 @@ def save_conversation_note(
 
 @dataclass
 class AppState:
-    history: deque = field(
-        default_factory=lambda: deque(
-            maxlen=TRANSCRIPT_HISTORY_LINES
-        )
-    )
+    transcript_history_lines: int
+    history: deque = field(init=False)
     live_text: str = ""
     live_timestamp: str = ""
     status_text: str = "Starting..."
@@ -222,6 +195,11 @@ class AppState:
         default_factory=threading.Lock,
         repr=False,
     )
+
+    def __post_init__(self):
+        self.history = deque(
+            maxlen=self.transcript_history_lines
+        )
 
     def add_history(
         self,
@@ -289,18 +267,32 @@ class AppState:
 def transcribe_worker(
     state,
     stop_event,
+    settings,
 ):
     app_started_at = time.monotonic()
+    block_size = int(
+        settings.sample_rate *
+        settings.block_ms /
+        1000
+    )
+    min_audio_samples = int(
+        settings.sample_rate *
+        settings.min_audio_seconds
+    )
+    max_queue_chunks = max(
+        32,
+        int(8000 / settings.block_ms),
+    )
 
     try:
         audio_queue = queue.Queue(
-            maxsize=MAX_QUEUE_CHUNKS
+            maxsize=max_queue_chunks
         )
 
-        ring = RingBuffer()
+        ring = RingBuffer(settings)
 
         state.set_status("Loading model...")
-        engine = Engine()
+        engine = Engine(settings)
 
         last_transcribe = 0.0
         last_history = 0.0
@@ -339,10 +331,10 @@ def transcribe_worker(
                     pass
 
         with sd.InputStream(
-            samplerate=SAMPLE_RATE,
+            samplerate=settings.sample_rate,
             channels=1,
             dtype="float32",
-            blocksize=BLOCK_SIZE,
+            blocksize=block_size,
             latency="low",
             callback=callback,
         ):
@@ -365,13 +357,13 @@ def transcribe_worker(
                 if (
                     chunk is None or
                     now - last_transcribe <
-                    TRANSCRIBE_INTERVAL
+                    settings.transcribe_interval
                 ):
                     continue
 
                 audio = ring.get_audio()
 
-                if len(audio) < MIN_AUDIO_SAMPLES:
+                if len(audio) < min_audio_samples:
                     continue
 
                 last_transcribe = now
@@ -379,8 +371,10 @@ def transcribe_worker(
                 preview_audio = prepare_audio(
                     tail_audio(
                         audio,
-                        PREVIEW_WINDOW_SECONDS,
-                    )
+                        settings.preview_window_seconds,
+                        settings.sample_rate,
+                    ),
+                    settings,
                 )
 
                 try:
@@ -445,6 +439,7 @@ def tts_worker(
     stop_event,
     speak_queue,
     say_cmd,
+    settings,
 ):
     while not stop_event.is_set():
         try:
@@ -461,16 +456,16 @@ def tts_worker(
 
         command = [say_cmd]
 
-        if TTS_VOICE:
+        if settings.tts_voice:
             command.extend([
                 "-v",
-                TTS_VOICE,
+                settings.tts_voice,
             ])
 
-        if TTS_RATE > 0:
+        if settings.tts_rate > 0:
             command.extend([
                 "-r",
-                str(TTS_RATE),
+                str(settings.tts_rate),
             ])
 
         command.append(text)
@@ -507,6 +502,7 @@ def draw_screen(
     snapshot,
     input_buffer,
     tts_available,
+    settings,
 ):
     rows, cols = stdscr.getmaxyx()
     width = max(1, cols - 1)
@@ -529,8 +525,9 @@ def draw_screen(
 
     title = "KB-Whisper Swedish Live"
     meta = (
-        f"model={MODEL_NAME} "
-        f"threads={CPU_THREADS} "
+        f"profile={settings.profile} "
+        f"model={settings.model_name} "
+        f"threads={settings.cpu_threads} "
         f"tts={'on' if tts_available else 'off'}"
     )
     controls = (
@@ -628,7 +625,7 @@ def draw_screen(
         )
     elif tts_available:
         tts_line = (
-            f"tts: ready ({TTS_VOICE})"
+            f"tts: ready ({settings.tts_voice})"
         )
     else:
         tts_line = "tts: unavailable"
@@ -696,12 +693,13 @@ def run_ui(
     stop_event,
     speak_queue,
     tts_available,
+    settings,
 ):
     try:
         curses.curs_set(1)
     except curses.error:
         pass
-    stdscr.timeout(UI_REFRESH_MS)
+    stdscr.timeout(settings.ui_refresh_ms)
     stdscr.keypad(True)
 
     try:
@@ -718,6 +716,7 @@ def run_ui(
             snapshot,
             input_buffer,
             tts_available,
+            settings,
         )
 
         try:
@@ -752,7 +751,8 @@ def run_ui(
                 if text.lower() == "/save":
                     try:
                         path = save_conversation_note(
-                            state.snapshot()
+                            state.snapshot(),
+                            settings,
                         )
                         state.set_status(
                             f"Saved note: {path}"
@@ -794,7 +794,10 @@ def run_ui(
                 input_buffer = input_buffer[:-1]
 
 
-def run():
+def run(argv=None):
+    profile = parse_profile_arg(argv)
+    settings = load_settings(profile)
+
     if (
         not sys.stdin.isatty() or
         not sys.stdout.isatty()
@@ -804,13 +807,15 @@ def run():
         )
         return
 
-    state = AppState()
+    state = AppState(
+        settings.transcript_history_lines
+    )
     stop_event = threading.Event()
     speak_queue = queue.Queue()
 
     say_cmd = (
         shutil.which("say")
-        if TTS_ENABLED else None
+        if settings.tts_enabled else None
     )
     tts_available = say_cmd is not None
 
@@ -824,6 +829,7 @@ def run():
         args=(
             state,
             stop_event,
+            settings,
         ),
         daemon=True,
     )
@@ -839,6 +845,7 @@ def run():
                 stop_event,
                 speak_queue,
                 say_cmd,
+                settings,
             ),
             daemon=True,
         )
@@ -851,6 +858,7 @@ def run():
             stop_event,
             speak_queue,
             tts_available,
+            settings,
         )
     except KeyboardInterrupt:
         stop_event.set()

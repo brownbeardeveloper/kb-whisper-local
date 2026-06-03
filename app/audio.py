@@ -1,15 +1,5 @@
 import numpy as np
 
-from config import (
-    SAMPLE_RATE,
-    BUFFER_SECONDS,
-    ENERGY_THRESHOLD,
-    INPUT_GAIN,
-    NORMALIZE_TARGET_PEAK,
-    MIN_NORMALIZE_PEAK,
-    MAX_NORMALIZE_GAIN,
-)
-
 
 class RingBuffer:
     """
@@ -21,13 +11,14 @@ class RingBuffer:
 
     def __init__(
         self,
+        settings,
         max_samples=None,
     ):
 
         if max_samples is None:
             max_samples = int(
-                SAMPLE_RATE *
-                BUFFER_SECONDS
+                settings.sample_rate *
+                settings.buffer_seconds
             )
 
         self.max_samples = int(max_samples)
@@ -131,27 +122,10 @@ class RingBuffer:
         return self.filled
 
 
-def has_energy(audio):
-    """
-    Fast energy gate — returns True if
-    the RMS energy exceeds the threshold.
-
-    Near-zero cost compared to VAD.
-    """
-
-    if len(audio) == 0:
-        return False
-
-    rms = np.sqrt(
-        np.mean(audio ** 2)
-    )
-
-    return rms > ENERGY_THRESHOLD
-
-
 def tail_audio(
     audio,
     seconds,
+    sample_rate,
 ):
     """
     Return the most recent audio
@@ -162,7 +136,7 @@ def tail_audio(
         return audio
 
     max_samples = int(
-        SAMPLE_RATE * seconds
+        sample_rate * seconds
     )
 
     if len(audio) <= max_samples:
@@ -171,7 +145,10 @@ def tail_audio(
     return audio[-max_samples:]
 
 
-def prepare_audio(audio):
+def prepare_audio(
+    audio,
+    settings,
+):
     """
     Apply a modest gain and peak
     normalization to help quieter
@@ -186,17 +163,17 @@ def prepare_audio(audio):
         dtype=np.float32,
     ).copy()
 
-    if INPUT_GAIN != 1.0:
-        prepared *= INPUT_GAIN
+    if settings.input_gain != 1.0:
+        prepared *= settings.input_gain
 
     peak = float(
         np.max(np.abs(prepared))
     )
 
-    if peak >= MIN_NORMALIZE_PEAK:
+    if peak >= settings.min_normalize_peak:
         normalize_gain = min(
-            NORMALIZE_TARGET_PEAK / peak,
-            MAX_NORMALIZE_GAIN,
+            settings.normalize_target_peak / peak,
+            settings.max_normalize_gain,
         )
         prepared *= normalize_gain
 

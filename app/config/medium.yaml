@@ -1,0 +1,9 @@
+model_name: kb-whisper-medium
+cpu_threads: 10
+transcribe_interval: 0.50
+preview_window_seconds: 4.0
+beam_size: 3
+best_of: 3
+preview_beam_size: 1
+preview_best_of: 1
+condition_on_previous_text: true

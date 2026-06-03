@@ -1,0 +1,10 @@
+model_name: kb-whisper-large
+cpu_threads: 12
+transcribe_interval: 0.75
+buffer_seconds: 16.0
+preview_window_seconds: 10.0
+beam_size: 3
+best_of: 3
+preview_beam_size: 1
+preview_best_of: 1
+condition_on_previous_text: true
